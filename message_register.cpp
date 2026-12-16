@@ -90,11 +90,13 @@ MessageRegister::MessageRegister(const std::vector<std::string> &proto_path) {
               continue;
 
             try {
-              add_message_type(desc->full_name());
+              // full_name() returns absl::string_view in protobuf 4.x, and string_view does
+              // not convert to std::string implicitly.
+              add_message_type(std::string(desc->full_name()));
             } catch (std::logic_error &e) {
               // cannot open for some reason
               failed_to_load_types_.insert(
-                  std::make_pair(desc->full_name(), e.what()));
+                  std::make_pair(std::string(desc->full_name()), e.what()));
             }
           }
         }
@@ -167,7 +169,9 @@ void MessageRegister::add_message_type(std::string msg_type) {
     // printf("Registering %s (%u:%u)\n", msg_type.c_str(), key.first,
     // key.second);
     message_by_comp_type_[key] = m;
-    message_by_typename_[m->GetTypeName()] = m;
+    // GetTypeName() returns absl::string_view in protobuf 4.x; the map is keyed by
+    // std::string, and string_view does not convert implicitly.
+    message_by_typename_[std::string(m->GetTypeName())] = m;
   } else {
     throw std::runtime_error("Unknown message type");
   }
@@ -183,7 +187,7 @@ void MessageRegister::remove_message_type(uint16_t component_id,
   std::lock_guard<std::mutex> lock(maps_mutex_);
   if (message_by_comp_type_.find(key) != message_by_comp_type_.end()) {
     message_by_typename_.erase(
-        message_by_comp_type_[key]->GetDescriptor()->full_name());
+        std::string(message_by_comp_type_[key]->GetDescriptor()->full_name()));
     message_by_comp_type_.erase(key);
   }
 }
@@ -279,7 +283,10 @@ void MessageRegister::serialize(uint16_t component_id, uint16_t msg_type,
                                 message_header_t &message_header,
                                 std::string &data) {
   bool serialized = false;
-#if GOOGLE_PROTOBUF_VERSION >= 2004000
+// google::protobuf::FatalException existed from 2.4.0 until it was removed in 4.22.0, where
+// protobuf stopped throwing on serialization failure, so the upper bound matters as much as
+// the lower one.
+#if GOOGLE_PROTOBUF_VERSION >= 2004000 && GOOGLE_PROTOBUF_VERSION < 4022000
   try {
     serialized = msg.SerializeToString(&data);
   } catch (google::protobuf::FatalException &e) {

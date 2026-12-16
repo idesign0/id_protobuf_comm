@@ -122,7 +122,9 @@ public:
     }
     MT *new_m = new MT();
     message_by_comp_type_[key] = new_m;
-    message_by_typename_[new_m->GetTypeName()] = new_m;
+    // GetTypeName() returns absl::string_view in protobuf 4.x; the map is keyed by
+    // std::string, and string_view does not convert implicitly.
+    message_by_typename_[std::string(new_m->GetTypeName())] = new_m;
   }
 
   void remove_message_type(uint16_t component_id, uint16_t msg_type);
